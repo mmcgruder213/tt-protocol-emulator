@@ -13,8 +13,9 @@ therefore emulate different serial protocols — or variants, timings, and
 pin assignments that were not decided before tapeout — by loading a
 different program.
 
-UART transmit and receive, an SPI controller, and an I2C controller are
-provided as example programs, not as dedicated hardware.
+UART transmit and receive, an SPI controller, an I2C controller, and
+a WS2812 (NeoPixel) LED driver are provided as example programs, not
+as dedicated hardware.
 
 ## Design summary
 
@@ -188,6 +189,7 @@ words for loading with host command `0x01`. It supports:
 | `examples/uart_rx.asm` | 115200 baud UART receive on `P1`; received byte is left in the data register for host readback |
 | `examples/spi_controller.asm` | SPI mode 0 controller at ~1 MHz; `SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3`; sends `0xA5`, `0x3C` |
 | `examples/i2c_controller.asm` | I2C controller at ~100 kHz; `SDA=P0`, `SCL=P1`, both open-drain; writes `0x3C` to address `0x50`, checks ACK, and leaves `0x01` (success) or `0xEE` (NACK) in the data register |
+| `examples/ws2812.asm` | WS2812 (NeoPixel) LED driver on `P0`; sends red, green, and blue 24-bit GRB pixels with cycle-counted pulse-width timing (0.34 µs / 0.70 µs highs, 1.24 µs period) and a 60 µs reset/latch |
 
 These examples demonstrate the intended use of the engine: protocol
 timing, bit ordering, and pin assignment live in the loaded program, so
@@ -203,7 +205,7 @@ targets with both ACK and NACK cases. See
 [docs/verification.md](docs/verification.md) for the approach and
 coverage.
 
-The cocotb suite passes 5/5 tests (Icarus Verilog, cocotb 2.1.0) and
+The cocotb suite passes 6/6 tests (Icarus Verilog, cocotb 2.1.0) and
 a technology-independent Yosys synthesis reports 2,972 cells. On
 2026-12-13 the GitHub Actions Tiny Tapeout flow passed end to end:
 GDS hardening, precheck, and gate-level simulation all succeeded
