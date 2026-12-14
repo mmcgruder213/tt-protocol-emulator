@@ -203,11 +203,13 @@ targets with both ACK and NACK cases. See
 [docs/verification.md](docs/verification.md) for the approach and
 coverage.
 
-Locally, the cocotb suite passes 5/5 tests (Icarus Verilog, cocotb
-2.1.0) and a technology-independent Yosys synthesis reports 2,972
-cells. Tiny Tapeout precheck and GDS results are not yet available;
-they run in GitHub Actions once the repository is published, and will
-be recorded in docs/verification.md from actual runs.
+The cocotb suite passes 5/5 tests (Icarus Verilog, cocotb 2.1.0) and
+a technology-independent Yosys synthesis reports 2,972 cells. On
+2026-12-13 the GitHub Actions Tiny Tapeout flow passed end to end:
+GDS hardening, precheck, and gate-level simulation all succeeded
+(https://github.com/mmcgruder213/tt-protocol-emulator/actions/runs/49191445155),
+as did the CI test and docs workflows. Details in
+docs/verification.md.
 
 ## Documentation
 
