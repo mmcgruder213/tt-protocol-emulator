@@ -4,10 +4,9 @@ This document describes how `tt_um_mmcgruder_protocol_emulator`
 (Tiny Tapeout IHP 130 nm CMOS5L, 8×4 tiles, 50 MHz clock) is verified,
 what the tests cover, and where results will be recorded.
 
-> **Status:** cocotb RTL tests pass locally (see Results). Tiny
-> Tapeout precheck and GDS results are **not yet known** — they run
-> in GitHub Actions once the repository is published — and are not
-> claimed here.
+> **Status:** cocotb RTL tests pass locally, and the Tiny Tapeout
+> GDS hardening, precheck, and gate-level simulation passed in
+> GitHub Actions on 2026-12-13 (see Results).
 
 ## Approach
 
@@ -80,6 +79,12 @@ pins:
     read back via command `0x02` must be `0x01`.
   - **NACK case:** target does not acknowledge; data register must be
     `0xEE`.
+- **WS2812 LED driver** (`examples/ws2812.asm`): capture the
+  single-wire waveform on `P0`, decode bits by pulse width, and
+  check the three 24-bit GRB pixels (red, green, blue) plus timing:
+  `0` highs and `1` highs inside the WS2812 datasheet windows
+  (~0.35 µs / ~0.70 µs ± 0.15 µs), bit period ~1.25 µs, and
+  reset/latch lows longer than 50 µs before and after the frame.
 
 ### ISA / sequencer behaviour
 
@@ -100,7 +105,7 @@ the tests check the observable effects of:
 ### Known limitations of the current verification
 
 - Coverage is example-driven: instruction combinations and operand
-  corner cases not used by the four examples (for example maximum
+  corner cases not used by the five examples (for example maximum
   `WAIT` counts, counter wrap behaviour, or address wrap when loading
   more than 64 words) are not yet covered by dedicated tests.
 - The call stack is one level deep by design; nested `CALL` behaviour
@@ -128,7 +133,7 @@ Local runs on 2026-12-13 (pre-publication working tree):
 
 | Item | Result | Notes |
 |---|---|---|
-| cocotb RTL tests | **5 passed, 0 failed** | `make` in `test/`, Icarus Verilog 12.0, cocotb 2.1.0 (also passes with cocotb 1.9.2 via `make MODULE=test`). Tests: UART TX decode of "Hi\\n", UART RX of 0x5A, SPI exchange A5/3C vs 5A/C3, I2C write [0xA0, 0x3C] with ACK (status 0x01), I2C NACK (status 0xEE). |
+| cocotb RTL tests | **6 passed, 0 failed** | `make` in `test/`, Icarus Verilog 12.0, cocotb 2.1.0. Tests: UART TX decode of "Hi\\n", UART RX of 0x5A, SPI exchange A5/3C vs 5A/C3, I2C write [0xA0, 0x3C] with ACK (status 0x01), I2C NACK (status 0xEE), WS2812 GRB decode of red/green/blue pixels with measured highs 0.34 µs (`0`) / 0.70 µs (`1`) and 1.24 µs bit period. (The original five tests also passed with cocotb 1.9.2 via `make MODULE=test`.) |
 | Generic synthesis sanity | **2,972 cells** | Yosys 0.44 `synth` (technology-independent cells; 1,024 flip-flops are the program memory). Not PDK-mapped, no timing claim. |
 | Tiny Tapeout precheck | **passed** | GitHub Actions gds workflow run 2026-12-13: https://github.com/mmcgruder213/tt-protocol-emulator/actions/runs/49191445155 (precheck job success). |
 | Synthesis / GDS (LibreLane) | **passed** | Same run: gds job success (IHP CMOS5L, 8x4 tiles, 50 MHz). |
