@@ -67,7 +67,10 @@ controller at ~1 MHz (`SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3`) sending
 `0xA5` and `0x3C`, and an I2C controller at ~100 kHz (`SDA=P0`,
 `SCL=P1`, open-drain) that writes `0x3C` to address `0x50`, checks for
 ACK, and leaves `0x01` for success or `0xEE` for NACK in the data
-register. An assembler (`tools/assembler.py`, with labels, `.equ`
+register, and a WS2812 (NeoPixel) LED driver on `P0` that sends red,
+green, and blue 24-bit GRB pixels with cycle-counted pulse-width
+timing (0.34 µs / 0.70 µs highs, 1.24 µs period, 60 µs reset/latch).
+An assembler (`tools/assembler.py`, with labels, `.equ`
 constants, expressions, and `;` comments) turns example or user
 programs into instruction words for loading.
 
@@ -118,6 +121,10 @@ Suggested checks per example:
   on both lines. After `START` the chip writes `0x3C` to that address
   at ~100 kHz; the data register then reads `0x01` if the target
   ACKed, or `0xEE` if it NACKed (for example with no target connected).
+- **WS2812 LED driver** (`examples/ws2812.asm`): connect `P0` to the
+  DIN pin of a WS2812/NeoPixel strip (with a common ground; level
+  shifting may be needed for 5 V strips). After `START` the first
+  three pixels should light red, green, and blue.
 
 ## External hardware
 
