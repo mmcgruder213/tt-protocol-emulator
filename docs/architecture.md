@@ -241,6 +241,14 @@ are set by choosing `WAIT` values in the program:
   high half-periods with `WAIT`s around the `SCK` pin operations.
 - **I2C ~100 kHz:** clock period 10 µs = 500 cycles, with `SDA`/`SCL`
   manipulated as open-drain pins and the ACK bit sampled into the flag.
+- **WS2812 ~800 kbit/s:** bits are pulse-width encoded on one wire
+  with no clock, so the bit loop branches on the shifted-out bit
+  (`SHL` + `JFLAG`) to choose the high time: 17 cycles (0.34 µs) for
+  a `0`, 35 cycles (0.70 µs) for a `1`, with both paths totalling
+  62 cycles (1.24 µs) per bit. This is the tightest timing in the
+  example set — a few cycles of loop overhead would push pulses out
+  of the WS2812 tolerance window — and it is verified by measuring
+  the simulated waveform.
 
 Faster or slower variants of the same protocols only need different
 `WAIT` constants, which the assembler's expressions and `.equ`
@@ -248,7 +256,7 @@ constants make easy to parameterise.
 
 ## Example programs as architecture checks
 
-The four examples exercise disjoint corners of the ISA, which is the
+The five examples exercise disjoint corners of the ISA, which is the
 point of the programmable approach:
 
 | Example | Pins | Key ISA features used |
@@ -257,6 +265,7 @@ point of the programmable approach:
 | `examples/uart_rx.asm` | RX = `P1` | `WAITPIN` start-bit sync, half-bit `WAIT`, `SHINR` LSB-first sampling; byte left in data register for host read |
 | `examples/spi_controller.asm` | `SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3` | `SHL` MSB-first transmit, `SHIN` receive, `CALL`/`RET` byte subroutine, `WAIT` ~1 MHz clock; sends `0xA5`, `0x3C` |
 | `examples/i2c_controller.asm` | `SDA=P0`, `SCL=P1` (open-drain) | `OD` mask, start/stop conditions via `PINOP`, ACK sampling into flag with conditional branch; writes `0x3C` to address `0x50` at ~100 kHz, result `0x01` (ACK) / `0xEE` (NACK) in data register |
+| `examples/ws2812.asm` | `DIN=P0` | `SHL` + `JFLAG` data-dependent pulse widths, equal-length bit paths, `CALL`/`RET` byte subroutine; sends red/green/blue 24-bit GRB pixels, 0.34 µs / 0.70 µs highs at 1.24 µs period, 60 µs reset/latch |
 
 ## Assembler
 
