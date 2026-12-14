@@ -1,0 +1,45 @@
+# Tiny Tapeout project information
+project:
+  title:        "Programmable Protocol Emulator"
+  author:       "Michael McGruder"
+  discord:      ""
+  description:  "Reprogrammable protocol engine: load 16-bit programs over SPI and bit-bang UART, SPI, I2C, or new protocols on 8 bidirectional pins"
+  language:     "Verilog"
+  clock_hz:     50000000
+
+  tiles: "8x4"
+
+  top_module:  "tt_um_mmcgruder_protocol_emulator"
+
+  source_files:
+    - "protocol_emulator.v"
+
+pinout:
+  ui[0]: "LOAD_SCK"
+  ui[1]: "LOAD_MOSI"
+  ui[2]: "LOAD_CS_N"
+  ui[3]: "START"
+  ui[4]: "STOP"
+  ui[5]: ""
+  ui[6]: ""
+  ui[7]: ""
+
+  uo[0]: "RUNNING"
+  uo[1]: "DONE"
+  uo[2]: "LOAD_MISO"
+  uo[3]: "FLAG"
+  uo[4]: "PC0"
+  uo[5]: "PC1"
+  uo[6]: "PC2"
+  uo[7]: "PC3"
+
+  uio[0]: "P0"
+  uio[1]: "P1"
+  uio[2]: "P2"
+  uio[3]: "P3"
+  uio[4]: "P4"
+  uio[5]: "P5"
+  uio[6]: "P6"
+  uio[7]: "P7"
+
+yaml_version: 6
