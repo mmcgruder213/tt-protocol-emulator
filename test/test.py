@@ -316,3 +316,96 @@ async def test_i2c_controller_nack(dut):
     _status, data, _pc = await host.read_status()
     assert data == 0xEE, f"status data {data:#04x}, expected 0xee (NACK)"
     dut._log.info(f"I2C NACK handled, status {data:#04x}")
+
+
+@cocotb.test()
+async def test_ws2812(dut):
+    """ws2812.asm sends red/green/blue GRB pixels on P0.
+
+    Decodes the single-wire waveform by pulse width and checks the
+    24-bit GRB values plus WS2812 pulse timing at 50 MHz
+    (20 ns/cycle): '0' high ~0.35 us, '1' high ~0.70 us,
+    period ~1.25 us, reset low > 50 us.
+    """
+    cocotb.start_soon(make_clock(dut).start())
+    await reset(dut)
+    host = Host(dut)
+    await host.load_program("ws2812.asm")
+
+    samples = []
+    capturing = True
+
+    async def capture():
+        while capturing:
+            await RisingEdge(dut.clk)
+            samples.append(pin(dut, 0))
+
+    cocotb.start_soon(capture())
+    await host.start()
+    await host.wait_done()
+    await host.cycles(10)
+    capturing = False
+    await host.cycles(10)
+
+    # Find rising/falling edges; each high pulse is one data bit.
+    pulses = []  # (rising_index, high_cycles)
+    i = 1
+    while i < len(samples):
+        if samples[i - 1] == 0 and samples[i] == 1:
+            j = i
+            while j < len(samples) and samples[j] == 1:
+                j += 1
+            pulses.append((i, j - i))
+            i = j
+        else:
+            i += 1
+
+    assert len(pulses) == 72, f"expected 72 bits (3 pixels), got {len(pulses)}"
+
+    # Initial reset: line held low > 50 us (2500 cycles) before data.
+    assert pulses[0][0] > 2500, \
+        f"initial low only {pulses[0][0]} cycles, need >2500 for reset"
+
+    bits = []
+    high0, high1, periods = [], [], []
+    for idx, (rise, high) in enumerate(pulses):
+        # Classify by pulse width; threshold midway between targets.
+        bit = 1 if high > 26 else 0
+        bits.append(bit)
+        (high1 if bit else high0).append(high)
+        # Datasheet windows (+/-0.15 us around nominal, in cycles).
+        if bit:
+            assert 28 <= high <= 42, f"'1' high {high} cycles out of spec"
+        else:
+            assert 10 <= high <= 25, f"'0' high {high} cycles out of spec"
+        if idx + 1 < len(pulses):
+            period = pulses[idx + 1][0] - rise
+            periods.append(period)
+            # Intra-byte period is 62 cycles; byte boundaries add a
+            # few cycles of subroutine overhead. Both far under the
+            # reset time, and period tolerance is generous.
+            assert 55 <= period <= 75, f"bit period {period} cycles"
+
+    # Trailing reset/latch low after the last bit.
+    last_fall = pulses[-1][0] + pulses[-1][1]
+    trailing_low = len(samples) - last_fall
+    assert trailing_low > 2500, \
+        f"trailing low {trailing_low} cycles, need >2500 for latch"
+
+    # Reassemble GRB bytes, MSB first.
+    data = []
+    for b in range(0, 72, 8):
+        byte = 0
+        for bit in bits[b:b + 8]:
+            byte = (byte << 1) | bit
+        data.append(byte)
+    expected = [0x00, 0xFF, 0x00,   # red
+                0xFF, 0x00, 0x00,   # green
+                0x00, 0x00, 0xFF]   # blue
+    assert data == expected, f"decoded GRB {data}, expected {expected}"
+    dut._log.info(
+        "WS2812 decoded GRB %s; high0=%d-%d cyc (%.2f us), "
+        "high1=%d-%d cyc (%.2f us), period=%d-%d cyc (%.2f us)"
+        % (data, min(high0), max(high0), min(high0) * 0.02,
+           min(high1), max(high1), min(high1) * 0.02,
+           min(periods), max(periods), min(periods) * 0.02))
