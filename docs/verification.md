@@ -130,8 +130,15 @@ Local runs on 2026-12-13 (pre-publication working tree):
 |---|---|---|
 | cocotb RTL tests | **5 passed, 0 failed** | `make` in `test/`, Icarus Verilog 12.0, cocotb 2.1.0 (also passes with cocotb 1.9.2 via `make MODULE=test`). Tests: UART TX decode of "Hi\\n", UART RX of 0x5A, SPI exchange A5/3C vs 5A/C3, I2C write [0xA0, 0x3C] with ACK (status 0x01), I2C NACK (status 0xEE). |
 | Generic synthesis sanity | **2,972 cells** | Yosys 0.44 `synth` (technology-independent cells; 1,024 flip-flops are the program memory). Not PDK-mapped, no timing claim. |
-| Tiny Tapeout precheck | _pending_ | Runs in GitHub Actions after publishing. |
-| Synthesis / GDS (LibreLane) | _pending_ | Runs in GitHub Actions after publishing. |
+| Tiny Tapeout precheck | **passed** | GitHub Actions gds workflow run 2026-12-13: https://github.com/mmcgruder213/tt-protocol-emulator/actions/runs/49191445155 (precheck job success). |
+| Synthesis / GDS (LibreLane) | **passed** | Same run: gds job success (IHP CMOS5L, 8x4 tiles, 50 MHz). |
+| Gate-level simulation | **passed** | Same run: gl_test job success. |
+| CI test workflow | **passed** | https://github.com/mmcgruder213/tt-protocol-emulator/actions/runs/49191445162 |
+| CI docs workflow | **passed** | https://github.com/mmcgruder213/tt-protocol-emulator/actions/runs/49191445211 |
+
+Note: the gds workflow's overall conclusion is "failure" solely because
+the optional `viewer` job (3D layout viewer page) failed; the gds,
+precheck, and gl_test jobs in that run all succeeded.
 
 The first test run caught a real bug class worth recording: example
 programs originally set pin direction before the idle output value,
