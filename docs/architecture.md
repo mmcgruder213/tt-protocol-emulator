@@ -241,6 +241,16 @@ are set by choosing `WAIT` values in the program:
   high half-periods with `WAIT`s around the `SCK` pin operations.
 - **I2C ~100 kHz:** clock period 10 µs = 500 cycles, with `SDA`/`SCL`
   manipulated as open-drain pins and the ACK bit sampled into the flag.
+- **SPI target (externally clocked):** no `WAIT` timing at all --
+  `WAITPIN` synchronises to the controller's SCK edges, `SHIN`
+  samples MOSI after the rising edge, and `OUTMSB` presents the
+  next MISO bit after the falling edge. The single shift register
+  is the full-duplex shift register: received bits enter at the
+  LSB while transmit bits leave from the MSB. The rate limit is
+  the polling loop (edge observation through the 2-flop pin
+  synchroniser plus 1-2 instructions per edge), not a timing
+  constant; verified at 1 MHz SCK (50-cycle period) in simulation,
+  with no faster rate claimed.
 - **WS2812 ~800 kbit/s:** bits are pulse-width encoded on one wire
   with no clock, so the bit loop branches on the shifted-out bit
   (`SHL` + `JFLAG`) to choose the high time: 17 cycles (0.34 µs) for
@@ -256,7 +266,7 @@ constants make easy to parameterise.
 
 ## Example programs as architecture checks
 
-The five examples exercise disjoint corners of the ISA, which is the
+The six examples exercise disjoint corners of the ISA, which is the
 point of the programmable approach:
 
 | Example | Pins | Key ISA features used |
@@ -266,6 +276,7 @@ point of the programmable approach:
 | `examples/spi_controller.asm` | `SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3` | `SHL` MSB-first transmit, `SHIN` receive, `CALL`/`RET` byte subroutine, `WAIT` ~1 MHz clock; sends `0xA5`, `0x3C` |
 | `examples/i2c_controller.asm` | `SDA=P0`, `SCL=P1` (open-drain) | `OD` mask, start/stop conditions via `PINOP`, ACK sampling into flag with conditional branch; writes `0x3C` to address `0x50` at ~100 kHz, result `0x01` (ACK) / `0xEE` (NACK) in data register |
 | `examples/ws2812.asm` | `DIN=P0` | `SHL` + `JFLAG` data-dependent pulse widths, equal-length bit paths, `CALL`/`RET` byte subroutine; sends red/green/blue 24-bit GRB pixels, 0.34 µs / 0.70 µs highs at 1.24 µs period, 60 µs reset/latch |
+| `examples/spi_target.asm` | `SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3` (inputs except MISO) | Target role: `WAITPIN` on CS and both SCK edges, `SHIN` + `OUTMSB` full-duplex shifting in the one data register, `DIR` toggling to tristate MISO while deselected; 20 instructions, exchanges `0xC5`/`0x96` for two received bytes, second received byte left for host readback; verified at 1 MHz external SCK |
 
 ## Assembler
 
@@ -298,6 +309,17 @@ and baud rate) makes the examples auditable and retargetable.
 
 ## AI assistance disclosure
 
-The RTL, assembler, example programs, tests, and documentation for this
-project were developed with AI assistance. Human review is pending
-before submission.
+AI assistance was used in developing this project. The RTL,
+assembler, example programs, tests, and documentation were drafted
+and iterated with an AI assistant, under Michael McGruder's
+direction: he set the goals and constraints, chose among the
+design options presented, and decided what to build and submit.
+He reviewed the resulting repository on 2026-12-13 and approved
+it as submission-worthy; additions made after that review are
+subject to the same review before submission. Authorship is not
+the basis for any claim in these documents -- results are stated
+only where they were verified by simulation or CI (cocotb tests
+locally and in GitHub Actions, and the Tiny Tapeout precheck,
+GDS hardening, and gate-level simulation runs recorded in
+docs/verification.md), and anything not yet run is labelled as
+such.
