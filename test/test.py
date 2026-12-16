@@ -6,6 +6,8 @@ software model of the other end of the link.
 """
 
 import os
+import random
+import re
 import sys
 
 import cocotb
@@ -69,14 +71,20 @@ class Host:
         await self.cycles(8)
         return received
 
-    async def load_program(self, asm_name):
-        with open(os.path.join(EXAMPLES, asm_name)) as f:
-            words = assemble(f.read())
+    async def load_words(self, words):
         payload = [0x01]
         for word in words:
             payload += [word >> 8, word & 0xFF]
         await self.spi_transfer(payload)
         return len(words)
+
+    async def load_source(self, source):
+        return await self.load_words(assemble(source))
+
+    async def load_program(self, asm_name):
+        with open(os.path.join(EXAMPLES, asm_name)) as f:
+            words = assemble(f.read())
+        return await self.load_words(words)
 
     async def start(self):
         self.ui |= 0b01000
@@ -409,3 +417,176 @@ async def test_ws2812(dut):
         % (data, min(high0), max(high0), min(high0) * 0.02,
            min(high1), max(high1), min(high1) * 0.02,
            min(periods), max(periods), min(periods) * 0.02))
+
+
+async def spi_controller_exchange(dut, host, tx_bytes, half_period=25):
+    """Drive the SPI target example as an external mode 0 controller.
+
+    SCK=P0, MOSI=P1, CS=P3 are driven by the testbench; MISO=P2 is
+    read. SCK period is 2*half_period cycles (50 cycles = 1 MHz at
+    the 50 MHz system clock with the default). Returns the bytes
+    received on MISO. Also checks MISO is tristated (uio_oe low)
+    while CS is high and driven while CS is low.
+    """
+    dut.ext_oe.value = 0b00001011  # drive SCK, MOSI, CS
+    dut.ext_out.value = 0b00001000  # CS idle high, SCK low
+    await host.cycles(20)
+    assert not (int(dut.uio_oe.value) >> 2) & 1, \
+        "MISO driven while CS high (must be tristated)"
+
+    # Assert CS with the first MOSI bit already presented.
+    dut.ext_out.value = ((tx_bytes[0] >> 7) & 1) << 1
+    await host.cycles(50)  # target presents MISO MSB, enables driver
+    assert (int(dut.uio_oe.value) >> 2) & 1, \
+        "MISO not driven after CS assertion"
+
+    rx_bytes = []
+    for byte in tx_bytes:
+        current = 0
+        for bit in range(7, -1, -1):
+            mosi = ((byte >> bit) & 1) << 1
+            dut.ext_out.value = mosi  # SCK low, CS low, MOSI set
+            await host.cycles(half_period)
+            current = (current << 1) | pin(dut, 2)  # sample at rising edge
+            dut.ext_out.value = mosi | 0b00000001  # SCK high
+            await host.cycles(half_period)
+            dut.ext_out.value = mosi  # SCK low: target presents next bit
+        rx_bytes.append(current)
+
+    await host.cycles(50)
+    dut.ext_out.value = 0b00001000  # release CS
+    await host.cycles(20)
+    dut.ext_oe.value = 0
+    return rx_bytes
+
+
+@cocotb.test()
+async def test_spi_target(dut):
+    """spi_target.asm exchanges two bytes as an SPI mode 0 target.
+
+    The testbench is the controller (SCK 1 MHz): it sends
+    0x3D, 0xA6 on MOSI and must receive the target's 0xC5, 0x96
+    on MISO, MSB first, inside one CS assertion. The second
+    received byte (0xA6) must be left in the data register, and
+    MISO must be tristated before CS assertion and after release.
+    """
+    cocotb.start_soon(make_clock(dut).start())
+    await reset(dut)
+    host = Host(dut)
+    n_words = await host.load_program("spi_target.asm")
+    await host.start()
+    await host.cycles(100)  # program is waiting for CS
+
+    rx_bytes = await spi_controller_exchange(dut, host, [0x3D, 0xA6])
+    await host.wait_done()
+    await host.cycles(20)
+    assert not (int(dut.uio_oe.value) >> 2) & 1, \
+        "MISO still driven after CS release / HALT"
+    assert rx_bytes == [0xC5, 0x96], f"controller received {rx_bytes}"
+    _status, data, _pc = await host.read_status()
+    assert data == 0xA6, f"target received {data:#04x}, expected 0xa6"
+    dut._log.info(
+        f"SPI target ({n_words} instructions) exchanged "
+        f"MOSI=[0x3d, 0xa6] MISO={rx_bytes}, data reg {data:#04x}")
+
+
+@cocotb.test()
+async def test_spi_target_randomized(dut):
+    """Randomized full-duplex loopback vs a reference model.
+
+    Eight seeded-random transfers through the actual
+    spi_target.asm program (only its TX0/TX1 .equ constants are
+    substituted): for each, a modelled controller sends two
+    random bytes and the reference model predicts MISO carries
+    exactly the target's two transmit bytes, MSB first, and the
+    data register ends holding the controller's second byte.
+    16 bytes exchanged in total; the fixed seed makes any
+    failure reproducible.
+    """
+    cocotb.start_soon(make_clock(dut).start())
+    with open(os.path.join(EXAMPLES, "spi_target.asm")) as f:
+        template = f.read()
+    rng = random.Random(20261216)
+    for trial in range(8):
+        target_tx = [rng.randrange(256), rng.randrange(256)]
+        controller_tx = [rng.randrange(256), rng.randrange(256)]
+        source, n0 = re.subn(r"\.equ TX0\s+0x[0-9A-Fa-f]+",
+                             f".equ TX0  0x{target_tx[0]:02X}", template)
+        source, n1 = re.subn(r"\.equ TX1\s+0x[0-9A-Fa-f]+",
+                             f".equ TX1  0x{target_tx[1]:02X}", source)
+        assert n0 == 1 and n1 == 1, "TX .equ substitution failed"
+        await reset(dut)
+        host = Host(dut)
+        await host.load_source(source)
+        await host.start()
+        await host.cycles(100)
+        rx_bytes = await spi_controller_exchange(dut, host, controller_tx)
+        await host.wait_done()
+        _status, data, _pc = await host.read_status()
+        assert rx_bytes == target_tx, \
+            f"trial {trial}: MISO {rx_bytes}, expected {target_tx}"
+        assert data == controller_tx[1], \
+            f"trial {trial}: data reg {data:#04x}, " \
+            f"expected {controller_tx[1]:#04x}"
+    dut._log.info("SPI target randomized loopback: 8 transfers, "
+                  "16 bytes, all matched reference model")
+
+
+@cocotb.test()
+async def test_delay_swap_property(dut):
+    """Delay-swap property: WAIT delta shifts edges by exactly delta.
+
+    Two programs identical except for one WAIT operand (200 vs
+    337 cycles) drive a pulse on P0. The property under test:
+    the rising edge of the second waveform is shifted by
+    exactly 337-200 = 137 cycles relative to the first, and the
+    pulse width (set by a second, unchanged WAIT) is identical.
+    This checks WAIT cycle counting and deterministic,
+    instruction-counted timing directly, rather than through a
+    protocol tolerance window.
+    """
+    cocotb.start_soon(make_clock(dut).start())
+
+    async def run_pulse(wait_cycles):
+        await reset(dut)
+        host = Host(dut)
+        await host.load_source(f"""
+            OUT 0
+            OD 0
+            DIR 0b00000001
+            WAIT {wait_cycles}
+            SET 0
+            WAIT 100
+            CLR 0
+            HALT
+        """)
+        samples = []
+        capturing = True
+
+        async def capture():
+            while capturing:
+                await RisingEdge(dut.clk)
+                samples.append(pin(dut, 0))
+
+        cocotb.start_soon(capture())
+        await host.start()
+        await host.wait_done()
+        await host.cycles(10)
+        capturing = False
+        await host.cycles(10)
+        rise = next(i for i in range(1, len(samples))
+                    if samples[i - 1] == 0 and samples[i] == 1)
+        fall = next(i for i in range(rise + 1, len(samples))
+                    if samples[i - 1] == 1 and samples[i] == 0)
+        return rise, fall - rise
+
+    rise_a, width_a = await run_pulse(200)
+    rise_b, width_b = await run_pulse(337)
+    assert rise_b - rise_a == 137, \
+        f"edge shift {rise_b - rise_a} cycles, expected exactly 137"
+    assert width_a == width_b, \
+        f"pulse widths differ: {width_a} vs {width_b} cycles"
+    dut._log.info(
+        f"Delay-swap: WAIT 200->337 shifted rising edge by "
+        f"{rise_b - rise_a} cycles (rise {rise_a}->{rise_b}), "
+        f"pulse width unchanged at {width_a} cycles")
