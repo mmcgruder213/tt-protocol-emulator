@@ -67,9 +67,16 @@ controller at ~1 MHz (`SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3`) sending
 `0xA5` and `0x3C`, and an I2C controller at ~100 kHz (`SDA=P0`,
 `SCL=P1`, open-drain) that writes `0x3C` to address `0x50`, checks for
 ACK, and leaves `0x01` for success or `0xEE` for NACK in the data
-register, and a WS2812 (NeoPixel) LED driver on `P0` that sends red,
+register, a WS2812 (NeoPixel) LED driver on `P0` that sends red,
 green, and blue 24-bit GRB pixels with cycle-counted pulse-width
-timing (0.34 µs / 0.70 µs highs, 1.24 µs period, 60 µs reset/latch).
+timing (0.34 µs / 0.70 µs highs, 1.24 µs period, 60 µs reset/latch),
+and an SPI mode 0 target (`SCK=P0`, `MOSI=P1`, `MISO=P2`, `CS=P3`)
+that is clocked by an external controller, exchanges two bytes full
+duplex inside one chip-select assertion, tristates MISO while
+deselected, and leaves the second received byte in the data
+register. The target example demonstrates the sequencer in a
+peripheral role, synchronising to an external clock with `WAITPIN`
+instead of generating timing itself.
 An assembler (`tools/assembler.py`, with labels, `.equ`
 constants, expressions, and `;` comments) turns example or user
 programs into instruction words for loading.
@@ -125,6 +132,14 @@ Suggested checks per example:
   DIN pin of a WS2812/NeoPixel strip (with a common ground; level
   shifting may be needed for 5 V strips). After `START` the first
   three pixels should light red, green, and blue.
+- **SPI target** (`examples/spi_target.asm`): connect `P0` (SCK),
+  `P1` (MOSI), `P2` (MISO), and `P3` (CS) to an SPI mode 0
+  controller. Pulse `START`, then assert CS and clock two bytes:
+  MISO returns `0xC5` then `0x96`, and after CS is released the
+  data register (command `0x02`) holds the second byte the
+  controller sent. Verified in simulation at 1 MHz SCK; the
+  program has no timing constants of its own, so the usable SCK
+  rate is limited by its `WAITPIN` polling loop.
 
 ## External hardware
 
@@ -134,8 +149,8 @@ Suggested checks per example:
   `START` and `STOP`.
 - Whatever the loaded program talks to, connected to the protocol pins
   `P0`–`P7` (`uio[7:0]`): for example a UART receiver/transmitter, an
-  SPI target, or an I2C target, or a logic analyser / oscilloscope to
-  observe the waveforms directly.
+  SPI target or controller, or an I2C target, or a logic analyser /
+  oscilloscope to observe the waveforms directly.
 - Pull-up resistors on any open-drain pins. In particular the I2C
   example requires pull-ups on `SDA` (`P0`) and `SCL` (`P1`), since
   open-drain outputs only pull low. Use values appropriate for your bus
